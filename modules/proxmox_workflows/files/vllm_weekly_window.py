@@ -19,6 +19,10 @@ CommandError = proxmox_orchestration.CommandError
 Runner = proxmox_orchestration.Runner
 
 
+class GuestCommandError(CommandError):
+    """Report failure after the guest agent confirms the process has exited."""
+
+
 @dataclasses.dataclass(frozen=True)
 class Config:
     dropbear_host: str = "dropbear.proxmox-cortex.home.arpa"
@@ -85,12 +89,20 @@ class Orchestrator:
             deadline = time.monotonic() + self.config.window_seconds
             while True:
                 self.worker_running = True
-                self.guest_exec(
-                    f"cd {shlex.quote(self.config.compose_dir + '/paperless-workstation')} && "
-                    "docker compose run --rm --no-deps workstation --once",
-                    timeout=0,
-                )
+                try:
+                    worker = self.guest_exec(
+                        f"cd {shlex.quote(self.config.compose_dir + '/paperless-workstation')} && "
+                        "docker compose run --rm --no-deps workstation --once",
+                        timeout=0,
+                    )
+                except GuestCommandError:
+                    self.worker_running = False
+                    raise
                 self.worker_running = False
+                if worker.stdout:
+                    print(worker.stdout, end="", flush=True)
+                if worker.stderr:
+                    print(worker.stderr, end="", file=sys.stderr, flush=True)
                 remaining = deadline - time.monotonic()
                 if self.config.dry_run or remaining <= 0:
                     break
@@ -197,7 +209,7 @@ class Orchestrator:
             payload.get("err-data", ""),
         )
         if check and completed.returncode != 0:
-            raise CommandError(result.args, completed)
+            raise GuestCommandError(result.args, completed)
         return completed
 
 

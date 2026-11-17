@@ -33,7 +33,9 @@ class CommandError(RuntimeError):
         self.result = result
         super().__init__(
             f"{' '.join(command)} failed with exit {result.returncode}: "
-            f"{result.stderr.strip() or result.stdout.strip()}"
+            + "\n".join(
+                output.strip() for output in (result.stdout, result.stderr) if output
+            )
         )
 
 

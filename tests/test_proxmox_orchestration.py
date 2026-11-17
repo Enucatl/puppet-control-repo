@@ -74,6 +74,15 @@ class FakeRunner:
 
 
 class TestProxmoxOrchestration:
+    def test_command_error_retains_both_output_streams(self) -> None:
+        """Compose status on stderr must not hide the worker failure on stdout."""
+        result = subprocess.CompletedProcess(
+            ["worker"], 1, "operation failed\n", "container exited\n"
+        )
+        message = str(shared.CommandError(result.args, result))
+        assert "operation failed" in message
+        assert "container exited" in message
+
     def test_vault_secret_uses_cert_login_fallback(self) -> None:
         runner = FakeRunner(
             [

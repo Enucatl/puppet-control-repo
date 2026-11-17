@@ -186,11 +186,77 @@ class TestVllmWeeklyWindow:
         assert not runner.responses
         assert all("workstation --once" not in command for command in runner.commands)
 
+    @pytest.mark.parametrize("existing", ["", "bge\npaddleocr-gateway\n"])
+    def test_completed_worker_failure_cleans_only_owned_resources(
+        self, existing, capsys
+    ) -> None:
+        """A confirmed exit permits cleanup and reports both guest output streams."""
+        payload = json.dumps(
+            {
+                "exited": 1,
+                "exitcode": 1,
+                "out-data": '{"error_type":"CalledProcessError"}',
+                "err-data": "worker operation failed",
+            }
+        )
+        cleanup = (
+            []
+            if existing
+            else [
+                ("stop bge paddleocr-gateway", 0, guest_output()),
+                ("qm shutdown 230", 0, ""),
+                ("shutdown -h now", 0, ""),
+            ]
+        )
+        runner = FakeRunner(
+            running_host_responses(existing)
+            + [
+                ("workstation --once", 0, payload),
+            ]
+            + cleanup
+        )
+        controller = vllm.Orchestrator(FastConfig(), runner)
+        controller.started_vm = not existing
+        controller.woke_host = not existing
+        assert controller.run() == 1
+        assert not runner.responses
+        assert not controller.worker_running
+        errors = capsys.readouterr().err
+        assert "CalledProcessError" in errors
+        assert "worker operation failed" in errors
+        assert "uncertain" not in errors
+
+    def test_successful_worker_output_reaches_service_logs(self, capsys) -> None:
+        """Successful passes may still contain useful per-document diagnostics."""
+        payload = json.dumps(
+            {
+                "exited": 1,
+                "exitcode": 0,
+                "out-data": "delivered document 42\n",
+                "err-data": "retrying document 43\n",
+            }
+        )
+        runner = FakeRunner(
+            running_host_responses("bge\npaddleocr-gateway\n")
+            + [
+                ("workstation --once", 0, payload),
+            ]
+        )
+        assert vllm.Orchestrator(FastConfig(), runner).run() == 0
+        output = capsys.readouterr()
+        assert "delivered document 42" in output.out
+        assert "retrying document 43" in output.err
+
     @pytest.mark.parametrize(
-        "worker", [worker_response(1), ("workstation --once", 255, "")]
+        "worker",
+        [
+            ("workstation --once", 255, ""),
+            ("workstation --once", 0, '{"exited":0,"pid":123}'),
+            ("workstation --once", 0, "not json"),
+        ],
     )
     def test_uncertain_worker_completion_preserves_all_layers(self, worker) -> None:
-        """A failed or disconnected pass must not trigger destructive cleanup."""
+        """A disconnected or still running pass must not trigger cleanup."""
         runner = FakeRunner(running_host_responses() + [worker])
         controller = vllm.Orchestrator(FastConfig(), runner)
         controller.started_vm = True
