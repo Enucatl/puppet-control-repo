@@ -73,7 +73,8 @@ protect() {
     fi
 }
 
-# A missed calendar run can coincide with Wolf bringing the guest online.
+# Give Wolf's boot-time Compose startup a head start before a missed 03:00 UTC
+# run pulls Steam or prunes Docker. This checks guest uptime only.
 uptime=$(cut -d. -f1 /proc/uptime)
 delay=$((900 - uptime))
 if [ "$delay" -gt 0 ]; then sleep "$delay"; fi
