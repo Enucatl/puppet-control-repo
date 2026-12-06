@@ -72,19 +72,17 @@ def test_gpu_host_catalog(tmp_path: Path) -> None:
         "File[/etc/systemd/system/docker-prune.service.d/retain-paddle.conf]"
     ]["content"]
     assert result["Systemd::Dropin_file[retain-paddle.conf]"]["notify_service"] is False
-    assert "ExecStart=\nExecStart=" in prune
+    assert "ExecStart=\nExecStart=/usr/local/sbin/cerebrum-docker-prune\n" in prune
     assert (
         "paddleocr-genai-vllm-server@sha256:bffd525308facf5dba2f8eca44ab476704a0ae3bfdcba25f77655973e4c0a7ca"
         in prune
     )
-    assert "docker create --pull=never" in prune
-    assert "--network none --userns host --entrypoint /bin/true" in prune
-    assert "{{.Image}}" in prune and "{{.Id}}" in prune
-    assert "{{.Config.Labels.puppet_keep_paddle_recognition}}" in prune
-    assert (
-        "system prune --all --force --filter until=24h --filter label!=puppet_keep_paddle_recognition=true"
-        in prune
-    )
+    script = result["File[/usr/local/sbin/cerebrum-docker-prune]"]
+    assert script["source"] == "puppet:///modules/profile/cerebrum-docker-prune"
+    assert script["owner"] == "root"
+    assert script["mode"] == "0755"
+    for obsolete in ("00-prune-boot-delay.conf", "retain-steam.conf"):
+        assert result[f"Systemd::Dropin_file[{obsolete}]"]["ensure"] == "absent"
     assert result["Systemd::Unit_file[docker-prune.timer]"]["active"] is True
     timer = result["File[/etc/systemd/system/docker-prune.timer]"]["content"]
     assert "OnCalendar=*-*-* 03:00:00 UTC" in timer
