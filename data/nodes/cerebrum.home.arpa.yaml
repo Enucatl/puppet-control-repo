@@ -75,8 +75,14 @@ systemd::dropin_files:
     notify_service: false
     content: |
       [Service]
+      TimeoutStartSec=30min
       Environment=RETAIN_IMAGE=ccr-2vdh3abv-pub.cnc.bj.baidubce.com/paddlepaddle/paddleocr-genai-vllm-server@sha256:bffd525308facf5dba2f8eca44ab476704a0ae3bfdcba25f77655973e4c0a7ca
       Environment=RETAIN_CONTAINER=puppet-retain-paddle-recognition
+      # A persistent timer can fire as soon as Docker starts during Wolf boot.
+      ExecStartPre=/bin/sh -ec '\
+        uptime=$$(cut -d. -f1 /proc/uptime); \
+        delay=$$((900 - uptime)); \
+        if [ "$$delay" -gt 0 ]; then sleep "$$delay"; fi'
       ExecStartPre=/bin/sh -ec '\
         if /usr/bin/docker container inspect "$$RETAIN_CONTAINER" >/dev/null 2>&1; then \
           test "$$(/usr/bin/docker container inspect --format "{{.Image}}" "$$RETAIN_CONTAINER")" = "$$(/usr/bin/docker image inspect --format "{{.Id}}" "$$RETAIN_IMAGE")"; \
@@ -84,5 +90,21 @@ systemd::dropin_files:
         elif /usr/bin/docker image inspect "$$RETAIN_IMAGE" >/dev/null 2>&1; then \
           /usr/bin/docker create --pull=never --name "$$RETAIN_CONTAINER" --label puppet_keep_paddle_recognition=true --network none --userns host --entrypoint /bin/true "$$RETAIN_IMAGE"; \
         fi'
+      # Share the existing prune exclusion because Docker combines negated labels.
+      ExecStartPre=/bin/sh -ec '\
+        image=ghcr.io/games-on-whales/steam:edge; \
+        label=puppet_keep_wolf_steam=true; \
+        /usr/bin/docker pull "$$image"; \
+        image_id=$$(/usr/bin/docker image inspect --format "{{.Id}}" "$$image"); \
+        anchor=puppet-retain-wolf-steam-$${image_id#sha256:}; \
+        if ! /usr/bin/docker container inspect "$$anchor" >/dev/null 2>&1; then \
+          /usr/bin/docker create --pull=never --name "$$anchor" --label "$$label" \
+            --label puppet_keep_paddle_recognition=true \
+            --network none --userns host --entrypoint /bin/true "$$image_id"; \
+        fi; \
+        anchors=$$(/usr/bin/docker container ls --all --filter "label=$$label" --format "{{.Names}}"); \
+        for old_anchor in $$anchors; do \
+          if [ "$$old_anchor" != "$$anchor" ]; then /usr/bin/docker container rm "$$old_anchor"; fi; \
+        done'
       ExecStart=
       ExecStart=/bin/sh -c '/usr/bin/docker system prune --all --force --filter until=24h --filter label!=puppet_keep_paddle_recognition=true 2>&1 | /usr/bin/logger -t docker-prune -p user.info'
