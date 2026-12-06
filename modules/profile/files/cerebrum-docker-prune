@@ -1,0 +1,92 @@
+#!/bin/sh
+set -eu
+
+: "${PADDLE_IMAGE:?Set PADDLE_IMAGE to the pinned Paddle image}"
+steam_image=${STEAM_IMAGE:-ghcr.io/games-on-whales/steam:edge}
+
+fail() {
+    echo "$*" >&2
+    exit 1
+}
+
+anchor_names() {
+    names=$(docker container ls --all --format '{{.Names}}') || return 1
+    for name in $names; do
+        case "$1:$name" in
+            paddle:puppet-retain-paddle-*|steam:puppet-retain-steam-*|steam:puppet-retain-wolf-steam-*)
+                printf '%s\n' "$name" ;;
+        esac
+    done
+}
+
+anchor_image() {
+    case "$2" in
+        puppet-retain-paddle-recognition)
+            label=puppet_keep_paddle_recognition; value=true ;;
+        puppet-retain-wolf-steam-*)
+            label=puppet_keep_wolf_steam; value=true ;;
+        *)
+            label=puppet_image_anchor; value=$1 ;;
+    esac
+    metadata=$(docker container inspect --format "{{.Image}} {{.State.Status}} {{index .Config.Labels \"$label\"}} {{index .Config.Labels \"puppet_keep_image\"}}" "$2") || return 1
+    case "$metadata" in
+        "sha256:"*" created $value "*|"sha256:"*" exited $value "*) ;;
+        *) return 1 ;;
+    esac
+    if [ "$label" = puppet_image_anchor ] && [ "${metadata##* }" != true ]; then
+        return 1
+    fi
+    printf '%s\n' "${metadata%% *}"
+}
+
+ensure_anchor() {
+    anchor=puppet-retain-$1-${2#sha256:}
+    if ! docker container inspect "$anchor" >/dev/null 2>&1; then
+        docker container create --pull=never --name "$anchor" \
+            --label puppet_keep_image=true --label "puppet_image_anchor=$1" \
+            --network none --userns host --entrypoint /bin/true "$2"
+    fi
+    verified_id=$(anchor_image "$1" "$anchor") || fail "Cannot verify $anchor"
+    [ "$verified_id" = "$2" ] || fail "$anchor references $verified_id, expected $2"
+}
+
+protect() {
+    workload=$1
+    target=$2
+    previous=$(anchor_names "$workload")
+    if [ -n "$target" ]; then
+        ensure_anchor "$workload" "$target"
+        for old in $previous; do
+            [ "$old" = "$anchor" ] && continue
+            anchor_image "$workload" "$old" >/dev/null || fail "Cannot verify $old"
+            docker container rm "$old"
+        done
+    else
+        if [ "$workload" = steam ] && [ -z "$previous" ]; then
+            fail "Steam refresh failed and there is no previous anchor"
+        fi
+        for old in $previous; do
+            cached_id=$(anchor_image "$workload" "$old") || fail "Cannot verify $old"
+            ensure_anchor "$workload" "$cached_id"
+            if [ "$old" != "$anchor" ]; then docker container rm "$old"; fi
+        done
+    fi
+}
+
+# A missed calendar run can coincide with Wolf bringing the guest online.
+uptime=$(cut -d. -f1 /proc/uptime)
+delay=$((900 - uptime))
+if [ "$delay" -gt 0 ]; then sleep "$delay"; fi
+
+paddle_id=$(docker image inspect --format '{{.Id}}' "$PADDLE_IMAGE" 2>/dev/null) || paddle_id=
+protect paddle "$paddle_id"
+
+if docker pull "$steam_image"; then
+    steam_id=$(docker image inspect --format '{{.Id}}' "$steam_image")
+    protect steam "$steam_id"
+else
+    echo "Cannot refresh $steam_image; checking previously anchored Steam images" >&2
+    protect steam ''
+fi
+
+exec docker system prune --all --force --filter until=24h --filter 'label!=puppet_keep_image=true'
