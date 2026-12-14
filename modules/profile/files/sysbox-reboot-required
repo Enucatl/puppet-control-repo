@@ -1,0 +1,4 @@
+#!/bin/sh
+
+# Defer the runtime restart to Atlas's unattended-upgrades reboot window.
+exec /usr/bin/touch /run/reboot-required
