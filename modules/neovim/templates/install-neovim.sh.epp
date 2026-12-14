@@ -20,21 +20,21 @@ URL=""
 TAG="<%= $version %>"
 URL="https://github.com/neovim/neovim/releases/download/${TAG}/<%= $asset_name %>"
 <% } else { -%>
-echo "🔍 Fetching latest Neovim release..."
+echo "Fetching latest Neovim release..."
 RELEASE=$(curl -fsSL --connect-timeout 30 https://api.github.com/repos/neovim/neovim/releases/latest)
 TAG=$(jq -r '.tag_name // empty' <<< "$RELEASE")
 URL=$(jq -r --arg asset "<%= $asset_name %>" '.assets[] | select(.name == $asset) | .browser_download_url' <<< "$RELEASE" | head -n1)
 if [[ -z "${TAG}" || -z "${URL}" || "${TAG}" == "null" ]]; then
-  echo "❌ Failed to fetch release info from GitHub API" >&2
+  echo "Failed to fetch release info from GitHub API" >&2
   exit 1
 fi
 <% } -%>
 
-echo "📦 Installing Neovim ${TAG}"
+echo "Installing Neovim ${TAG}"
 
 # Check if already installed at this version (idempotency)
 if [ -x "<%= $install_bin %>/nvim" ] && [ -f "<%= $marker_file %>" ] && [ "$(cat "<%= $marker_file %>" 2>/dev/null)" = "${TAG}" ]; then
-  echo "✅ Neovim ${TAG} already installed. Skipping."
+  echo "Neovim ${TAG} already installed. Skipping."
   exit 0
 fi
 
@@ -42,44 +42,44 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 ASSET_PATH="$work/<%= $asset_name %>"
-echo "⬇️  Downloading: ${URL}"
+echo "Downloading: ${URL}"
 
 if ! curl -sL --fail --connect-timeout 30 "${URL}" -o "${ASSET_PATH}"; then
-  echo "❌ Download failed: ${URL}" >&2
+  echo "Download failed: ${URL}" >&2
   exit 1
 fi
 
 if [ ! -s "${ASSET_PATH}" ]; then
-  echo "❌ Download failed: ${ASSET_PATH} is empty" >&2
+  echo "Download failed: ${ASSET_PATH} is empty" >&2
   exit 1
 fi
 
 # Extract
-echo "📦 Extracting..."
+echo "Extracting..."
 if ! tar xzf "${ASSET_PATH}" -C "$work" 2>/dev/null; then
-  echo "❌ Extraction failed" >&2
+  echo "Extraction failed" >&2
   exit 1
 fi
 
 # Install
-echo "🔧 Installing to <%= $install_dir %>"
+echo "Installing to <%= $install_dir %>"
 
 # Copy binaries to <%= $install_bin %>
-install -m 0755 "$work"/nvim-linux-x86_64/bin/* "<%= $install_bin %>/" || { echo "❌ Failed to copy bin" >&2; exit 1; }
+install -m 0755 "$work"/nvim-linux-x86_64/bin/* "<%= $install_bin %>/" || { echo "Failed to copy bin" >&2; exit 1; }
 
 # Copy lib to <%= $install_lib %>
 rm -rf "<%= $install_lib %>"
 mkdir -p "<%= $install_lib %>"
-cp -a "$work"/nvim-linux-x86_64/lib/nvim/. "<%= $install_lib %>/" || { echo "❌ Failed to copy lib" >&2; exit 1; }
+cp -a "$work"/nvim-linux-x86_64/lib/nvim/. "<%= $install_lib %>/" || { echo "Failed to copy lib" >&2; exit 1; }
 chown -R root:root "<%= $install_lib %>"
 
 # Copy share to <%= $install_share %>
 rm -rf "<%= $install_share %>"
 mkdir -p "<%= $install_share %>"
-cp -a "$work"/nvim-linux-x86_64/share/nvim/. "<%= $install_share %>/" || { echo "❌ Failed to copy share" >&2; exit 1; }
+cp -a "$work"/nvim-linux-x86_64/share/nvim/. "<%= $install_share %>/" || { echo "Failed to copy share" >&2; exit 1; }
 chown -R root:root "<%= $install_share %>"
 
 echo "${TAG}" > "<%= $marker_file %>"
 
-echo "✨ Neovim ${TAG} installed successfully!"
-echo "📍 Binary: <%= $install_bin %>/nvim"
+echo "Neovim ${TAG} installed successfully!"
+echo "Binary: <%= $install_bin %>/nvim"

@@ -277,11 +277,6 @@ profile::common::acls::posix_acls:
     permission:
     - user:110001:r--
     - mask::r--
-  /opt/docker/paperless-ai/secrets/webhook_secret.txt:
-    action: set
-    permission:
-    - user:110001:r--
-    - mask::r--
   /opt/docker/paperless-ai/secrets/openai_api_key.txt:
     action: set
     permission:
