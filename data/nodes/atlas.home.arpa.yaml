@@ -899,7 +899,7 @@ profile::beszel_agent::enable_docker_metrics: true
 profile::docker_host::scheduled_refresh: true
 profile::docker_host::git_deploy_projects:
   ais:
-    build_command: docker compose build --pull
+    ensure: absent
   airflow:
     build_command: docker compose --profile runner build --pull
   authelia: {}

@@ -281,8 +281,11 @@ def test_atlas_catalog_uses_new_infrastructure(tmp_path: Path) -> None:
     assert "RequiresMountsFor=/scratch" in vault_backup
     assert "backup.sh" in vault_backup
     assert "Cron[vault-snapshot]" not in result
+    for unit in ("deploy.path", "deploy.service", "refresh.timer", "refresh.service"):
+        name = f"ais-{unit}"
+        assert result[f"Systemd::Unit_file[{name}]"]["active"] is False
+        assert result[f"File[/etc/systemd/system/{name}]"]["ensure"] == "absent"
     for stack in (
-        "ais",
         "airflow",
         "authelia",
         "backrest",
