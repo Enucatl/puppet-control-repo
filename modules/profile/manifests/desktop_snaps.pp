@@ -3,7 +3,7 @@ class profile::desktop_snaps {
   include snapd
 
   # Snapd handles background refreshes; installed avoids Store queries during catalogs.
-  package { ['telegram-desktop', 'moonlight', 'chromium']:
+  package { ['telegram-desktop', 'moonlight', 'chromium', 'jdownloader2']:
     ensure          => installed,
     provider        => snap,
     install_options => ['--channel=latest/stable'],
